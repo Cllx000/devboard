@@ -1,0 +1,138 @@
+const RAILWAY_API_URL = "https://backboard.railway.app/graphql/v2";
+
+async function railwayQuery<T>(query: string, variables?: Record<string, unknown>): Promise<T> {
+  const res = await fetch(RAILWAY_API_URL, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${process.env.RAILWAY_API_TOKEN}`,
+    },
+    body: JSON.stringify({ query, variables }),
+    next: { revalidate: 30 },
+  });
+
+  if (!res.ok) throw new Error(`Railway API error: ${res.status}`);
+  const json = await res.json();
+  if (json.errors) throw new Error(json.errors[0].message);
+  return json.data;
+}
+
+export interface RailwayService {
+  id: string;
+  name: string;
+}
+
+export interface RailwayDeployment {
+  id: string;
+  status: string;
+  createdAt: string;
+  url: string | null;
+  meta: {
+    commitMessage?: string;
+    commitHash?: string;
+    branch?: string;
+  };
+}
+
+export interface RailwayProject {
+  id: string;
+  name: string;
+  createdAt: string;
+  updatedAt: string;
+  services: {
+    edges: { node: RailwayService }[];
+  };
+  deployments: {
+    edges: { node: RailwayDeployment }[];
+  };
+}
+
+export async function getProjects(): Promise<RailwayProject[]> {
+  const data = await railwayQuery<{ projects: { edges: { node: RailwayProject }[] } }>(`
+    query {
+      projects {
+        edges {
+          node {
+            id
+            name
+            createdAt
+            updatedAt
+            services {
+              edges {
+                node {
+                  id
+                  name
+                }
+              }
+            }
+            deployments(first: 1) {
+              edges {
+                node {
+                  id
+                  status
+                  createdAt
+                  url
+                  meta
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  `);
+  return data.projects.edges.map((e) => e.node);
+}
+
+export async function getProject(id: string): Promise<RailwayProject> {
+  const data = await railwayQuery<{ project: RailwayProject }>(`
+    query($id: String!) {
+      project(id: $id) {
+        id
+        name
+        createdAt
+        updatedAt
+        services {
+          edges {
+            node {
+              id
+              name
+            }
+          }
+        }
+        deployments(first: 10) {
+          edges {
+            node {
+              id
+              status
+              createdAt
+              url
+              meta
+            }
+          }
+        }
+      }
+    }
+  `, { id });
+  return data.project;
+}
+
+export function statusColor(status: string) {
+  switch (status?.toUpperCase()) {
+    case "SUCCESS": return { bg: "bg-emerald-500/10 text-emerald-400 border-emerald-500/20", dot: "bg-emerald-400" };
+    case "BUILDING":
+    case "DEPLOYING": return { bg: "bg-amber-500/10 text-amber-400 border-amber-500/20", dot: "bg-amber-400" };
+    case "FAILED":
+    case "CRASHED": return { bg: "bg-red-500/10 text-red-400 border-red-500/20", dot: "bg-red-400" };
+    default: return { bg: "bg-zinc-500/10 text-zinc-400 border-zinc-500/20", dot: "bg-zinc-400" };
+  }
+}
+
+export function timeAgo(dateStr: string): string {
+  const diff = Date.now() - new Date(dateStr).getTime();
+  const minutes = Math.floor(diff / 60000);
+  if (minutes < 60) return `il y a ${minutes}min`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return `il y a ${hours}h`;
+  return `il y a ${Math.floor(hours / 24)}j`;
+}
