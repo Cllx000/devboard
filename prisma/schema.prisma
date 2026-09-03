@@ -1,0 +1,86 @@
+// DevBoard — schéma de données
+// Doc : node_modules/next/dist/docs (cette version de Next a des breaking changes)
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum ProjectKind {
+  discord_bot
+  web_app
+  api
+  game_server
+  static_site
+  service
+  other
+}
+
+enum ProjectStatus {
+  idea
+  building
+  live
+  paused
+  archived
+}
+
+/// Un projet du portefeuille, indépendant de l'hébergeur.
+model Project {
+  id          String        @id @default(cuid())
+  name        String
+  slug        String        @unique
+  kind        ProjectKind   @default(other)
+  status      ProjectStatus @default(building)
+  description String?
+  repoUrl     String?
+  prodUrl     String?
+  /// "railway" | "vercel" | "vps" | "cloudflare" | ...
+  hostProvider String?
+  /// Lien optionnel vers un projet Railway (id de l'API Railway)
+  railwayProjectId String?
+  createdAt   DateTime      @default(now())
+  updatedAt   DateTime      @updatedAt
+
+  monitors Monitor[]
+}
+
+/// Une sonde HTTP : ping périodique d'une URL. Peut être rattachée à un projet ou non.
+model Monitor {
+  id              String    @id @default(cuid())
+  projectId       String?
+  project         Project?  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  name            String
+  url             String
+  method          String    @default("GET")
+  expectedStatus  Int       @default(200)
+  intervalSeconds Int       @default(300)
+  enabled         Boolean   @default(true)
+
+  // Dernier résultat, dénormalisé pour un affichage rapide du dashboard
+  lastStatus     String? // "up" | "down"
+  lastCheckedAt  DateTime?
+  lastResponseMs Int?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  checks MonitorCheck[]
+}
+
+/// Historique des vérifications d'une sonde.
+model MonitorCheck {
+  id         String   @id @default(cuid())
+  monitorId  String
+  monitor    Monitor  @relation(fields: [monitorId], references: [id], onDelete: Cascade)
+  checkedAt  DateTime @default(now())
+  ok         Boolean
+  statusCode Int?
+  responseMs Int?
+  error      String?
+
+  @@index([monitorId, checkedAt])
+}

@@ -76,7 +76,7 @@ export default async function DashboardPage() {
               return (
                 <Link
                   key={project.id}
-                  href={`/projects/${project.id}`}
+                  href={`/dashboard/${project.id}`}
                   className="block rounded-xl p-5 transition-all"
                   style={{
                     background: "var(--bg-card)",

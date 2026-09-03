@@ -117,6 +117,99 @@ export async function getProject(id: string): Promise<RailwayProject> {
   return data.project;
 }
 
+export interface FlatDeployment {
+  id: string;
+  status: string;
+  createdAt: string;
+  url: string | null;
+  staticUrl: string | null;
+  projectId: string;
+  projectName: string;
+  serviceName: string | null;
+  environmentName: string | null;
+  commitMessage: string | null;
+  branch: string | null;
+}
+
+/**
+ * Tous les déploiements récents, tous projets confondus, du plus récent au plus ancien.
+ * @param perProject nombre de déploiements récupérés par projet (défaut 15)
+ */
+export async function getRecentDeployments(perProject = 15): Promise<FlatDeployment[]> {
+  const data = await railwayQuery<{
+    projects: {
+      edges: {
+        node: {
+          id: string;
+          name: string;
+          deployments: {
+            edges: {
+              node: {
+                id: string;
+                status: string;
+                createdAt: string;
+                url: string | null;
+                staticUrl: string | null;
+                meta: RailwayDeployment["meta"] | null;
+                service: { name: string } | null;
+                environment: { name: string } | null;
+              };
+            }[];
+          };
+        };
+      }[];
+    };
+  }>(
+    `
+    query($perProject: Int!) {
+      projects {
+        edges {
+          node {
+            id
+            name
+            deployments(first: $perProject) {
+              edges {
+                node {
+                  id
+                  status
+                  createdAt
+                  url
+                  staticUrl
+                  meta
+                  service { name }
+                  environment { name }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  `,
+    { perProject }
+  );
+
+  const flat: FlatDeployment[] = data.projects.edges.flatMap((p) =>
+    p.node.deployments.edges.map(({ node: d }) => ({
+      id: d.id,
+      status: d.status,
+      createdAt: d.createdAt,
+      url: d.url,
+      staticUrl: d.staticUrl,
+      projectId: p.node.id,
+      projectName: p.node.name,
+      serviceName: d.service?.name ?? null,
+      environmentName: d.environment?.name ?? null,
+      commitMessage: d.meta?.commitMessage ?? null,
+      branch: d.meta?.branch ?? null,
+    }))
+  );
+
+  return flat.sort(
+    (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+  );
+}
+
 export function statusColor(status: string) {
   switch (status?.toUpperCase()) {
     case "SUCCESS": return { bg: "bg-emerald-500/10 text-emerald-400 border-emerald-500/20", dot: "bg-emerald-400" };
