@@ -139,6 +139,67 @@ export async function getProject(id: string): Promise<RailwayProject> {
   return data.project;
 }
 
+export interface ServiceDeployState {
+  serviceId: string;
+  serviceName: string;
+  projectId: string;
+  projectName: string;
+  deploymentId: string;
+  status: string;
+  createdAt: string;
+}
+
+/** Dernier déploiement de chaque service, tous projets confondus. */
+export async function getServiceDeploymentStates(): Promise<ServiceDeployState[]> {
+  const data = await railwayRequest<{
+    projects: {
+      edges: {
+        node: {
+          id: string;
+          name: string;
+          services: { edges: { node: { id: string; name: string } }[] };
+          deployments: {
+            edges: {
+              node: { id: string; status: string; createdAt: string; serviceId: string | null };
+            }[];
+          };
+        };
+      }[];
+    };
+  }>(
+    `query {
+      projects {
+        edges { node {
+          id
+          name
+          services { edges { node { id name } } }
+          deployments(first: 30) { edges { node { id status createdAt serviceId } } }
+        } }
+      }
+    }`,
+    undefined,
+    "no-store"
+  );
+
+  const out: ServiceDeployState[] = [];
+  for (const { node: p } of data.projects.edges) {
+    for (const { node: s } of p.services.edges) {
+      const last = p.deployments.edges.find((e) => e.node.serviceId === s.id)?.node;
+      if (!last) continue;
+      out.push({
+        serviceId: s.id,
+        serviceName: s.name,
+        projectId: p.id,
+        projectName: p.name,
+        deploymentId: last.id,
+        status: last.status,
+        createdAt: last.createdAt,
+      });
+    }
+  }
+  return out;
+}
+
 export async function redeployDeployment(deploymentId: string): Promise<void> {
   await railwayMutate(
     `mutation($id: String!) { deploymentRedeploy(id: $id) { id } }`,

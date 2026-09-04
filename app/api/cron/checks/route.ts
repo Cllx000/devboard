@@ -1,4 +1,5 @@
 import { runDueChecks } from "@/lib/monitors";
+import { checkRailwayDeployments } from "@/lib/railwayAlerts";
 
 export const dynamic = "force-dynamic";
 
@@ -16,8 +17,16 @@ async function handle(request: Request) {
   }
 
   try {
-    const summary = await runDueChecks();
-    return Response.json({ ok: true, ...summary, at: new Date().toISOString() });
+    const [summary, railway] = await Promise.all([
+      runDueChecks(),
+      checkRailwayDeployments(),
+    ]);
+    return Response.json({
+      ok: true,
+      ...summary,
+      railwayAlerts: railway.alerts,
+      at: new Date().toISOString(),
+    });
   } catch (e) {
     return Response.json(
       { ok: false, error: e instanceof Error ? e.message : "erreur" },

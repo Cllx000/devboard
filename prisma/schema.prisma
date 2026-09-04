@@ -77,6 +77,17 @@ model Monitor {
   checks MonitorCheck[]
 }
 
+/// Dernier statut de déploiement connu par service Railway (pour alerter sur changement).
+model RailwayServiceState {
+  serviceId    String   @id
+  projectId    String
+  projectName  String
+  serviceName  String
+  lastStatus   String
+  lastDeployId String
+  updatedAt    DateTime @updatedAt
+}
+
 /// Historique des vérifications d'une sonde.
 model MonitorCheck {
   id         String   @id @default(cuid())
