@@ -2,25 +2,29 @@
 
 import { revalidatePath } from "next/cache";
 import { auth } from "@/lib/auth";
-import { redeployDeployment, restartDeployment } from "@/lib/railway";
+import { redeployService } from "@/lib/railway";
 
-async function requireUser() {
+export type RedeployState = { ok?: boolean; error?: string };
+
+export async function redeployAction(
+  _prev: RedeployState,
+  formData: FormData
+): Promise<RedeployState> {
   const session = await auth();
-  if (!session?.user) throw new Error("Non autorisé");
-}
+  if (!session?.user) return { error: "Non autorisé" };
 
-export async function redeployAction(formData: FormData) {
-  await requireUser();
-  const deploymentId = String(formData.get("deploymentId"));
+  const environmentId = String(formData.get("environmentId"));
+  const serviceId = String(formData.get("serviceId"));
   const projectId = String(formData.get("projectId"));
-  await redeployDeployment(deploymentId);
-  revalidatePath(`/dashboard/${projectId}`);
-}
 
-export async function restartAction(formData: FormData) {
-  await requireUser();
-  const deploymentId = String(formData.get("deploymentId"));
-  const projectId = String(formData.get("projectId"));
-  await restartDeployment(deploymentId);
+  if (!environmentId || !serviceId) return { error: "Paramètres manquants" };
+
+  try {
+    await redeployService(environmentId, serviceId);
+  } catch (e) {
+    return { error: e instanceof Error ? e.message : "Échec du redéploiement" };
+  }
+
   revalidatePath(`/dashboard/${projectId}`);
+  return { ok: true };
 }

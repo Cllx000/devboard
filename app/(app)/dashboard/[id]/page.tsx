@@ -2,8 +2,8 @@ import { Suspense } from "react";
 import { getProject, statusColor, timeAgo } from "@/lib/railway";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { redeployAction, restartAction } from "../actions";
 import UsageCard from "./UsageCard";
+import ServiceActions from "./ServiceActions";
 
 export const dynamic = "force-dynamic";
 
@@ -18,6 +18,8 @@ export default async function ProjectPage({ params }: { params: Promise<{ id: st
   }
 
   const deployments = project.deployments.edges.map((e) => e.node);
+  const envs = project.environments?.edges.map((e) => e.node) ?? [];
+  const envId = (envs.find((e) => e.name === "production") ?? envs[0])?.id ?? "";
   const serviceName = new Map(
     project.services.edges.map((e) => [e.node.id, e.node.name])
   );
@@ -65,37 +67,12 @@ export default async function ProjectPage({ params }: { params: Promise<{ id: st
                   )}
                 </div>
                 {last ? (
-                  <div className="flex items-center gap-1.5">
-                    <form action={redeployAction}>
-                      <input type="hidden" name="deploymentId" value={last.id} />
-                      <input type="hidden" name="projectId" value={project.id} />
-                      <button
-                        type="submit"
-                        className="text-xs px-2 py-1 rounded-md"
-                        style={{ color: "var(--text-secondary)", border: "1px solid var(--border)", background: "transparent", cursor: "pointer" }}
-                      >
-                        Redéployer
-                      </button>
-                    </form>
-                    <form action={restartAction}>
-                      <input type="hidden" name="deploymentId" value={last.id} />
-                      <input type="hidden" name="projectId" value={project.id} />
-                      <button
-                        type="submit"
-                        className="text-xs px-2 py-1 rounded-md"
-                        style={{ color: "var(--text-secondary)", border: "1px solid var(--border)", background: "transparent", cursor: "pointer" }}
-                      >
-                        Redémarrer
-                      </button>
-                    </form>
-                    <Link
-                      href={`/dashboard/${project.id}/deploy/${last.id}`}
-                      className="text-xs px-2 py-1 rounded-md"
-                      style={{ color: "var(--purple)", border: "1px solid var(--border)", textDecoration: "none" }}
-                    >
-                      Logs
-                    </Link>
-                  </div>
+                  <ServiceActions
+                    projectId={project.id}
+                    environmentId={envId}
+                    serviceId={service.id}
+                    logsHref={`/dashboard/${project.id}/deploy/${last.id}`}
+                  />
                 ) : (
                   <span className="text-xs" style={{ color: "var(--text-muted)" }}>Aucun déploiement</span>
                 )}

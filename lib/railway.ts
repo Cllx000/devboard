@@ -59,6 +59,9 @@ export interface RailwayProject {
   name: string;
   createdAt: string;
   updatedAt: string;
+  environments?: {
+    edges: { node: { id: string; name: string } }[];
+  };
   services: {
     edges: { node: RailwayService }[];
   };
@@ -112,6 +115,9 @@ export async function getProject(id: string): Promise<RailwayProject> {
         name
         createdAt
         updatedAt
+        environments {
+          edges { node { id name } }
+        }
         services {
           edges {
             node {
@@ -200,17 +206,16 @@ export async function getServiceDeploymentStates(): Promise<ServiceDeployState[]
   return out;
 }
 
-export async function redeployDeployment(deploymentId: string): Promise<void> {
+/** Redéploie un service (comme le bouton "Redeploy" de Railway) — sans coupure. */
+export async function redeployService(
+  environmentId: string,
+  serviceId: string
+): Promise<void> {
   await railwayMutate(
-    `mutation($id: String!) { deploymentRedeploy(id: $id) { id } }`,
-    { id: deploymentId }
-  );
-}
-
-export async function restartDeployment(deploymentId: string): Promise<void> {
-  await railwayMutate(
-    `mutation($id: String!) { deploymentRestart(id: $id) }`,
-    { id: deploymentId }
+    `mutation($e: String!, $s: String!) {
+      serviceInstanceRedeploy(environmentId: $e, serviceId: $s)
+    }`,
+    { e: environmentId, s: serviceId }
   );
 }
 
