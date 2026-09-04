@@ -181,6 +181,43 @@ export async function getBuildLogs(
   return data.buildLogs ?? [];
 }
 
+/**
+ * Estimation d'usage Railway pour le mois en cours (par projet).
+ * Railway renvoie des estimations d'usage, pas un coût en $ — pour le montant réel,
+ * lien vers la page de facturation Railway.
+ */
+export interface RailwayUsage {
+  cpuHours: number;
+  memGbHours: number;
+  egressGb: number;
+  diskGbHours: number;
+}
+
+export async function getProjectUsage(projectId: string): Promise<RailwayUsage> {
+  const data = await railwayRequest<{
+    estimatedUsage: { measurement: string; estimatedValue: number }[];
+  }>(
+    `query($p: String!, $m: [MetricMeasurement!]!) {
+      estimatedUsage(projectId: $p, measurements: $m) { measurement estimatedValue }
+    }`,
+    {
+      p: projectId,
+      m: ["CPU_USAGE", "MEMORY_USAGE_GB", "NETWORK_TX_GB", "DISK_USAGE_GB"],
+    },
+    "no-store"
+  );
+
+  const v = (name: string) =>
+    data.estimatedUsage.find((u) => u.measurement === name)?.estimatedValue ?? 0;
+
+  return {
+    cpuHours: v("CPU_USAGE"),
+    memGbHours: v("MEMORY_USAGE_GB"),
+    egressGb: v("NETWORK_TX_GB"),
+    diskGbHours: v("DISK_USAGE_GB"),
+  };
+}
+
 export interface FlatDeployment {
   id: string;
   status: string;

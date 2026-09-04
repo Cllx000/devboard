@@ -1,7 +1,9 @@
+import { Suspense } from "react";
 import { getProject, statusColor, timeAgo } from "@/lib/railway";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { redeployAction, restartAction } from "../actions";
+import UsageCard from "./UsageCard";
 
 export const dynamic = "force-dynamic";
 
@@ -34,6 +36,10 @@ export default async function ProjectPage({ params }: { params: Promise<{ id: st
           Créé le {new Date(project.createdAt).toLocaleDateString("fr-FR")} · mis à jour {timeAgo(project.updatedAt)}
         </p>
       </div>
+
+      <Suspense fallback={null}>
+        <UsageCard projectId={project.id} />
+      </Suspense>
 
       <div className="mb-8">
         <h2 className="text-xs font-medium mb-3 uppercase tracking-wider" style={{ color: "var(--text-muted)" }}>Services</h2>
