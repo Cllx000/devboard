@@ -1,6 +1,10 @@
 const RAILWAY_API_URL = "https://backboard.railway.app/graphql/v2";
 
-async function railwayQuery<T>(query: string, variables?: Record<string, unknown>): Promise<T> {
+async function railwayRequest<T>(
+  query: string,
+  variables: Record<string, unknown> | undefined,
+  cache: RequestInit["cache"] | { revalidate: number }
+): Promise<T> {
   const res = await fetch(RAILWAY_API_URL, {
     method: "POST",
     headers: {
@@ -8,13 +12,21 @@ async function railwayQuery<T>(query: string, variables?: Record<string, unknown
       Authorization: `Bearer ${process.env.RAILWAY_API_TOKEN}`,
     },
     body: JSON.stringify({ query, variables }),
-    next: { revalidate: 30 },
+    ...(typeof cache === "object" ? { next: cache } : { cache }),
   });
 
   if (!res.ok) throw new Error(`Railway API error: ${res.status}`);
   const json = await res.json();
   if (json.errors) throw new Error(json.errors[0].message);
   return json.data;
+}
+
+function railwayQuery<T>(query: string, variables?: Record<string, unknown>): Promise<T> {
+  return railwayRequest<T>(query, variables, { revalidate: 30 });
+}
+
+function railwayMutate<T>(query: string, variables?: Record<string, unknown>): Promise<T> {
+  return railwayRequest<T>(query, variables, "no-store");
 }
 
 export interface RailwayService {
@@ -27,11 +39,19 @@ export interface RailwayDeployment {
   status: string;
   createdAt: string;
   url: string | null;
+  serviceId?: string;
+  canRedeploy?: boolean;
   meta: {
     commitMessage?: string;
     commitHash?: string;
     branch?: string;
   };
+}
+
+export interface RailwayLog {
+  message: string;
+  severity: string;
+  timestamp: string;
 }
 
 export interface RailwayProject {
@@ -100,13 +120,15 @@ export async function getProject(id: string): Promise<RailwayProject> {
             }
           }
         }
-        deployments(first: 10) {
+        deployments(first: 25) {
           edges {
             node {
               id
               status
               createdAt
               url
+              serviceId
+              canRedeploy
               meta
             }
           }
@@ -115,6 +137,48 @@ export async function getProject(id: string): Promise<RailwayProject> {
     }
   `, { id });
   return data.project;
+}
+
+export async function redeployDeployment(deploymentId: string): Promise<void> {
+  await railwayMutate(
+    `mutation($id: String!) { deploymentRedeploy(id: $id) { id } }`,
+    { id: deploymentId }
+  );
+}
+
+export async function restartDeployment(deploymentId: string): Promise<void> {
+  await railwayMutate(
+    `mutation($id: String!) { deploymentRestart(id: $id) }`,
+    { id: deploymentId }
+  );
+}
+
+export async function getDeploymentLogs(
+  deploymentId: string,
+  limit = 200
+): Promise<RailwayLog[]> {
+  const data = await railwayRequest<{ deploymentLogs: RailwayLog[] }>(
+    `query($id: String!, $limit: Int!) {
+      deploymentLogs(deploymentId: $id, limit: $limit) { message severity timestamp }
+    }`,
+    { id: deploymentId, limit },
+    "no-store"
+  );
+  return data.deploymentLogs ?? [];
+}
+
+export async function getBuildLogs(
+  deploymentId: string,
+  limit = 200
+): Promise<RailwayLog[]> {
+  const data = await railwayRequest<{ buildLogs: RailwayLog[] }>(
+    `query($id: String!, $limit: Int!) {
+      buildLogs(deploymentId: $id, limit: $limit) { message severity timestamp }
+    }`,
+    { id: deploymentId, limit },
+    "no-store"
+  );
+  return data.buildLogs ?? [];
 }
 
 export interface FlatDeployment {

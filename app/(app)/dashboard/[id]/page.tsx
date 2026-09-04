@@ -1,6 +1,7 @@
 import { getProject, statusColor, timeAgo } from "@/lib/railway";
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { redeployAction, restartAction } from "../actions";
 
 export const dynamic = "force-dynamic";
 
@@ -13,6 +14,11 @@ export default async function ProjectPage({ params }: { params: Promise<{ id: st
   } catch {
     notFound();
   }
+
+  const deployments = project.deployments.edges.map((e) => e.node);
+  const serviceName = new Map(
+    project.services.edges.map((e) => [e.node.id, e.node.name])
+  );
 
   return (
     <div className="p-8">
@@ -31,38 +37,84 @@ export default async function ProjectPage({ params }: { params: Promise<{ id: st
 
       <div className="mb-8">
         <h2 className="text-xs font-medium mb-3 uppercase tracking-wider" style={{ color: "var(--text-muted)" }}>Services</h2>
-        <div className="grid grid-cols-3 gap-3">
-          {project.services.edges.map(({ node: service }) => (
-            <div
-              key={service.id}
-              className="rounded-xl p-4"
-              style={{ background: "var(--bg-card)", border: "1px solid var(--border)" }}
-            >
-              <div className="flex items-center gap-2">
-                <div className="w-2 h-2 rounded-full bg-emerald-400" />
-                <span className="text-sm font-medium" style={{ color: "var(--text-primary)" }}>{service.name}</span>
+        <div className="grid grid-cols-2 gap-3">
+          {project.services.edges.map(({ node: service }) => {
+            const last = deployments.find((d) => d.serviceId === service.id);
+            const { bg, dot } = statusColor(last?.status ?? "");
+            return (
+              <div
+                key={service.id}
+                className="rounded-xl p-4"
+                style={{ background: "var(--bg-card)", border: "1px solid var(--border)" }}
+              >
+                <div className="flex items-center justify-between mb-3">
+                  <div className="flex items-center gap-2">
+                    <div className={`w-2 h-2 rounded-full ${dot}`} />
+                    <span className="text-sm font-medium" style={{ color: "var(--text-primary)" }}>{service.name}</span>
+                  </div>
+                  {last && (
+                    <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium border ${bg}`}>
+                      {last.status}
+                    </span>
+                  )}
+                </div>
+                {last ? (
+                  <div className="flex items-center gap-1.5">
+                    <form action={redeployAction}>
+                      <input type="hidden" name="deploymentId" value={last.id} />
+                      <input type="hidden" name="projectId" value={project.id} />
+                      <button
+                        type="submit"
+                        className="text-xs px-2 py-1 rounded-md"
+                        style={{ color: "var(--text-secondary)", border: "1px solid var(--border)", background: "transparent", cursor: "pointer" }}
+                      >
+                        Redéployer
+                      </button>
+                    </form>
+                    <form action={restartAction}>
+                      <input type="hidden" name="deploymentId" value={last.id} />
+                      <input type="hidden" name="projectId" value={project.id} />
+                      <button
+                        type="submit"
+                        className="text-xs px-2 py-1 rounded-md"
+                        style={{ color: "var(--text-secondary)", border: "1px solid var(--border)", background: "transparent", cursor: "pointer" }}
+                      >
+                        Redémarrer
+                      </button>
+                    </form>
+                    <Link
+                      href={`/dashboard/${project.id}/deploy/${last.id}`}
+                      className="text-xs px-2 py-1 rounded-md"
+                      style={{ color: "var(--purple)", border: "1px solid var(--border)", textDecoration: "none" }}
+                    >
+                      Logs
+                    </Link>
+                  </div>
+                ) : (
+                  <span className="text-xs" style={{ color: "var(--text-muted)" }}>Aucun déploiement</span>
+                )}
               </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
       </div>
 
       <div>
         <h2 className="text-xs font-medium mb-3 uppercase tracking-wider" style={{ color: "var(--text-muted)" }}>Historique des déploiements</h2>
         <div className="rounded-xl overflow-hidden" style={{ border: "1px solid var(--border)" }}>
-          {project.deployments.edges.length === 0 ? (
+          {deployments.length === 0 ? (
             <p className="text-sm p-6" style={{ color: "var(--text-muted)" }}>Aucun déploiement trouvé.</p>
           ) : (
             <table className="w-full text-sm">
               <thead>
                 <tr style={{ background: "var(--bg-card)", borderBottom: "1px solid var(--border)" }}>
-                  {["Statut", "Message", "Branche", "Date", "Lien"].map((h) => (
+                  {["Statut", "Service", "Message", "Branche", "Date", "Logs"].map((h) => (
                     <th key={h} className="px-4 py-3 text-left text-xs font-medium" style={{ color: "var(--text-muted)" }}>{h}</th>
                   ))}
                 </tr>
               </thead>
               <tbody>
-                {project.deployments.edges.map(({ node: d }, i) => {
+                {deployments.map((d, i) => {
                   const { bg } = statusColor(d.status);
                   return (
                     <tr
@@ -77,6 +129,9 @@ export default async function ProjectPage({ params }: { params: Promise<{ id: st
                           {d.status}
                         </span>
                       </td>
+                      <td className="px-4 py-3" style={{ color: "var(--text-muted)" }}>
+                        {d.serviceId ? serviceName.get(d.serviceId) ?? "—" : "—"}
+                      </td>
                       <td className="px-4 py-3" style={{ color: "var(--text-secondary)", maxWidth: "200px" }}>
                         <span className="truncate block">{d.meta?.commitMessage ?? "—"}</span>
                       </td>
@@ -87,11 +142,13 @@ export default async function ProjectPage({ params }: { params: Promise<{ id: st
                         {timeAgo(d.createdAt)}
                       </td>
                       <td className="px-4 py-3">
-                        {d.url ? (
-                          <a href={d.url} target="_blank" rel="noopener noreferrer" className="text-xs" style={{ color: "var(--purple)" }}>
-                            Voir ↗
-                          </a>
-                        ) : "—"}
+                        <Link
+                          href={`/dashboard/${project.id}/deploy/${d.id}`}
+                          className="text-xs"
+                          style={{ color: "var(--purple)" }}
+                        >
+                          Voir
+                        </Link>
                       </td>
                     </tr>
                   );
