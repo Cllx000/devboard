@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/db";
+import { sendMonitorAlert } from "@/lib/discord";
 
 const TIMEOUT_MS = 15_000;
 
@@ -9,13 +10,18 @@ export interface CheckResult {
   error: string | null;
 }
 
-/** Exécute une sonde : requête HTTP, mesure, écriture en base. */
-export async function runCheck(monitor: {
+interface CheckInput {
   id: string;
   url: string;
   method: string;
   expectedStatus: number;
-}): Promise<CheckResult> {
+  name: string;
+  lastStatus: string | null;
+  project?: { name: string; discordWebhookUrl: string | null } | null;
+}
+
+/** Exécute une sonde : requête HTTP, mesure, écriture en base, alerte si changement d'état. */
+export async function runCheck(monitor: CheckInput): Promise<CheckResult> {
   const start = Date.now();
   let ok = false;
   let statusCode: number | null = null;
@@ -46,6 +52,7 @@ export async function runCheck(monitor: {
   }
 
   const responseMs = Date.now() - start;
+  const newStatus = ok ? "up" : "down";
 
   await prisma.$transaction([
     prisma.monitorCheck.create({
@@ -53,20 +60,45 @@ export async function runCheck(monitor: {
     }),
     prisma.monitor.update({
       where: { id: monitor.id },
-      data: {
-        lastStatus: ok ? "up" : "down",
-        lastCheckedAt: new Date(),
-        lastResponseMs: responseMs,
-      },
+      data: { lastStatus: newStatus, lastCheckedAt: new Date(), lastResponseMs: responseMs },
     }),
   ]);
+
+  // Alerte uniquement sur un changement d'état (anti-spam).
+  // Premier check : on n'alerte que s'il est déjà KO.
+  const changed =
+    monitor.lastStatus === null ? !ok : monitor.lastStatus !== newStatus;
+
+  if (changed) {
+    const webhookUrl =
+      monitor.project?.discordWebhookUrl || process.env.DISCORD_WEBHOOK_URL;
+    if (webhookUrl) {
+      await sendMonitorAlert({
+        webhookUrl,
+        monitorName: monitor.name,
+        projectName: monitor.project?.name ?? null,
+        url: monitor.url,
+        ok,
+        statusCode,
+        error,
+        responseMs,
+      });
+    }
+  }
 
   return { ok, statusCode, responseMs, error };
 }
 
+const withAlertContext = {
+  project: { select: { name: true, discordWebhookUrl: true } },
+} as const;
+
 /** Lance toutes les sondes actives dont l'intervalle est écoulé. */
 export async function runDueChecks() {
-  const monitors = await prisma.monitor.findMany({ where: { enabled: true } });
+  const monitors = await prisma.monitor.findMany({
+    where: { enabled: true },
+    include: withAlertContext,
+  });
   const now = Date.now();
   const due = monitors.filter(
     (m) =>

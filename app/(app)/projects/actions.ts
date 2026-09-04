@@ -24,6 +24,14 @@ function slugify(s: string) {
 
 const optionalUrl = z.string().trim().url().optional().or(z.literal(""));
 
+const optionalWebhook = z
+  .string()
+  .trim()
+  .url()
+  .refine((u) => u.startsWith("https://discord.com/api/webhooks/") || u.startsWith("https://discordapp.com/api/webhooks/"), "URL de webhook Discord invalide")
+  .optional()
+  .or(z.literal(""));
+
 const ProjectSchema = z.object({
   name: z.string().trim().min(1, "Nom requis").max(80),
   kind: z.enum([
@@ -41,7 +49,44 @@ const ProjectSchema = z.object({
   prodUrl: optionalUrl,
   hostProvider: z.string().trim().max(40).optional().or(z.literal("")),
   railwayProjectId: z.string().trim().max(80).optional().or(z.literal("")),
+  notes: z.string().trim().max(5000).optional().or(z.literal("")),
+  linksText: z.string().max(2000).optional().or(z.literal("")),
+  discordWebhookUrl: optionalWebhook,
 });
+
+/** "Label | https://url" par ligne → [{ label, url }] */
+function parseLinks(text: string): { label: string; url: string }[] {
+  return text
+    .split("\n")
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .map((line) => {
+      const i = line.indexOf("|");
+      const label = (i === -1 ? line : line.slice(0, i)).trim();
+      const url = (i === -1 ? line : line.slice(i + 1)).trim();
+      return { label: label || url, url };
+    })
+    .filter((l) => /^https?:\/\//.test(l.url))
+    .slice(0, 20);
+}
+
+type ProjectData = z.infer<typeof ProjectSchema>;
+
+function toDbFields(d: ProjectData) {
+  return {
+    name: d.name,
+    kind: d.kind,
+    status: d.status,
+    description: d.description || null,
+    repoUrl: d.repoUrl || null,
+    prodUrl: d.prodUrl || null,
+    hostProvider: d.hostProvider || null,
+    railwayProjectId: d.railwayProjectId || null,
+    notes: d.notes || null,
+    links: d.linksText ? parseLinks(d.linksText) : [],
+    discordWebhookUrl: d.discordWebhookUrl || null,
+  };
+}
 
 export type ProjectFormState = {
   error?: string;
@@ -71,21 +116,33 @@ export async function createProject(
   if (taken.some((t) => t.slug === slug)) slug = `${slug}-${taken.length + 1}`;
 
   const project = await prisma.project.create({
-    data: {
-      name: d.name,
-      slug,
-      kind: d.kind,
-      status: d.status,
-      description: d.description || null,
-      repoUrl: d.repoUrl || null,
-      prodUrl: d.prodUrl || null,
-      hostProvider: d.hostProvider || null,
-      railwayProjectId: d.railwayProjectId || null,
-    },
+    data: { slug, ...toDbFields(d) },
   });
 
   revalidatePath("/projects");
   redirect(`/projects/${project.id}`);
+}
+
+export async function updateProject(
+  id: string,
+  _prev: ProjectFormState,
+  formData: FormData
+): Promise<ProjectFormState> {
+  await requireUser();
+
+  const parsed = ProjectSchema.safeParse(Object.fromEntries(formData));
+  if (!parsed.success) {
+    return {
+      error: "Vérifie les champs.",
+      fieldErrors: parsed.error.flatten().fieldErrors,
+    };
+  }
+
+  await prisma.project.update({ where: { id }, data: toDbFields(parsed.data) });
+
+  revalidatePath("/projects");
+  revalidatePath(`/projects/${id}`);
+  redirect(`/projects/${id}`);
 }
 
 export async function deleteProject(formData: FormData) {
@@ -95,6 +152,10 @@ export async function deleteProject(formData: FormData) {
   revalidatePath("/projects");
   redirect("/projects");
 }
+
+const monitorAlertContext = {
+  project: { select: { name: true, discordWebhookUrl: true } },
+} as const;
 
 const MonitorSchema = z.object({
   projectId: z.string().min(1),
@@ -125,7 +186,7 @@ export async function addMonitor(
   }
   const d = parsed.data;
 
-  const monitor = await prisma.monitor.create({
+  const created = await prisma.monitor.create({
     data: {
       projectId: d.projectId,
       name: d.name,
@@ -136,10 +197,16 @@ export async function addMonitor(
   });
 
   // Premier check immédiat pour ne pas afficher un statut vide.
-  try {
-    await runCheck(monitor);
-  } catch {
-    /* le cron rattrapera */
+  const monitor = await prisma.monitor.findUnique({
+    where: { id: created.id },
+    include: monitorAlertContext,
+  });
+  if (monitor) {
+    try {
+      await runCheck(monitor);
+    } catch {
+      /* le cron rattrapera */
+    }
   }
 
   revalidatePath(`/projects/${d.projectId}`);
@@ -149,7 +216,10 @@ export async function addMonitor(
 export async function runMonitorNow(formData: FormData) {
   await requireUser();
   const id = String(formData.get("id"));
-  const monitor = await prisma.monitor.findUnique({ where: { id } });
+  const monitor = await prisma.monitor.findUnique({
+    where: { id },
+    include: monitorAlertContext,
+  });
   if (monitor) {
     await runCheck(monitor);
     if (monitor.projectId) revalidatePath(`/projects/${monitor.projectId}`);

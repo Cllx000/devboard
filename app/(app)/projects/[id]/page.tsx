@@ -75,6 +75,11 @@ export default async function ProjectDetailPage({
   const links: { label: string; href: string }[] = [];
   if (project.repoUrl) links.push({ label: "Repo ↗", href: project.repoUrl });
   if (project.prodUrl) links.push({ label: "Prod ↗", href: project.prodUrl });
+  if (Array.isArray(project.links)) {
+    for (const l of project.links as { label?: string; url?: string }[]) {
+      if (l?.url) links.push({ label: `${l.label || l.url} ↗`, href: l.url });
+    }
+  }
 
   return (
     <div className="p-8 max-w-4xl">
@@ -104,16 +109,25 @@ export default async function ProjectDetailPage({
           </p>
         </div>
 
-        <form action={deleteProject}>
-          <input type="hidden" name="id" value={project.id} />
-          <button
-            type="submit"
+        <div className="flex items-center gap-2 shrink-0">
+          <Link
+            href={`/projects/${project.id}/edit`}
             className="text-xs px-2.5 py-1.5 rounded-lg"
-            style={{ color: "#f87171", border: "1px solid rgba(239,68,68,0.25)", background: "transparent", cursor: "pointer" }}
+            style={{ color: "var(--text-secondary)", border: "1px solid var(--border)", textDecoration: "none" }}
           >
-            Supprimer
-          </button>
-        </form>
+            Modifier
+          </Link>
+          <form action={deleteProject}>
+            <input type="hidden" name="id" value={project.id} />
+            <button
+              type="submit"
+              className="text-xs px-2.5 py-1.5 rounded-lg"
+              style={{ color: "#f87171", border: "1px solid rgba(239,68,68,0.25)", background: "transparent", cursor: "pointer" }}
+            >
+              Supprimer
+            </button>
+          </form>
+        </div>
       </div>
 
       {project.description && (
@@ -145,6 +159,25 @@ export default async function ProjectDetailPage({
           </Link>
         )}
       </div>
+
+      {project.notes && (
+        <div className="mb-10">
+          <h2 className="text-xs font-medium uppercase tracking-wider mb-3" style={{ color: "var(--text-muted)" }}>
+            Runbook
+          </h2>
+          <pre
+            className="rounded-xl p-4 text-sm whitespace-pre-wrap"
+            style={{
+              background: "var(--bg-card)",
+              border: "1px solid var(--border)",
+              color: "var(--text-secondary)",
+              fontFamily: "inherit",
+            }}
+          >
+            {project.notes}
+          </pre>
+        </div>
+      )}
 
       {parseRepo(project.repoUrl) && (
         <Suspense fallback={<GitHubCardSkeleton />}>
