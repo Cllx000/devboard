@@ -243,6 +243,13 @@ export default async function ProjectDetailPage({
                 </div>
 
                 <div className="flex items-center gap-1.5 shrink-0">
+                  <Link
+                    href={`/projects/${project.id}/monitor/${m.id}`}
+                    className="text-xs px-2 py-1 rounded-md"
+                    style={{ color: "var(--purple)", border: "1px solid var(--border)", textDecoration: "none" }}
+                  >
+                    Historique
+                  </Link>
                   <form action={runMonitorNow}>
                     <input type="hidden" name="id" value={m.id} />
                     <button
