@@ -1,8 +1,8 @@
 "use client";
 
 import { signIn } from "next-auth/react";
-import { Suspense, useState } from "react";
-import { useRouter, useSearchParams } from "next/navigation";
+import { Suspense } from "react";
+import { useSearchParams } from "next/navigation";
 
 export default function LoginPage() {
   return (
@@ -13,25 +13,8 @@ export default function LoginPage() {
 }
 
 function LoginForm() {
-  const router = useRouter();
   const params = useSearchParams();
   const oauthError = params.get("error");
-
-  const [showFallback, setShowFallback] = useState(false);
-  const [email, setEmail] = useState("");
-  const [password, setPassword] = useState("");
-  const [error, setError] = useState("");
-  const [loading, setLoading] = useState(false);
-
-  async function handleFallback(e: React.FormEvent) {
-    e.preventDefault();
-    setLoading(true);
-    setError("");
-    const res = await signIn("credentials", { email, password, redirect: false });
-    setLoading(false);
-    if (res?.ok) router.push("/dashboard");
-    else setError("Email ou mot de passe incorrect.");
-  }
 
   return (
     <div className="min-h-screen flex items-center justify-center" style={{ background: "var(--bg-primary)" }}>
@@ -48,12 +31,11 @@ function LoginForm() {
         <h1 className="text-2xl font-semibold mb-1" style={{ color: "var(--text-primary)" }}>Connexion</h1>
         <p className="text-sm mb-8" style={{ color: "var(--text-secondary)" }}>Accès réservé aux comptes autorisés</p>
 
-        {(oauthError || error) && (
+        {oauthError && (
           <p className="text-xs text-red-400 bg-red-500/10 border border-red-500/20 rounded-lg px-3 py-2 mb-4">
-            {error ||
-              (oauthError === "AccessDenied"
-                ? "Ce compte GitHub n'est pas autorisé à accéder au dashboard."
-                : "La connexion a échoué. Réessaie.")}
+            {oauthError === "AccessDenied"
+              ? "Ce compte GitHub n'est pas autorisé à accéder au dashboard."
+              : "La connexion a échoué. Réessaie."}
           </p>
         )}
 
@@ -67,54 +49,6 @@ function LoginForm() {
           </svg>
           Se connecter avec GitHub
         </button>
-
-        <button
-          onClick={() => setShowFallback((v) => !v)}
-          className="w-full mt-4 text-xs transition-all"
-          style={{ color: "var(--text-muted)", background: "none", border: "none", cursor: "pointer" }}
-        >
-          {showFallback ? "Masquer l'accès de secours" : "Accès de secours (admin)"}
-        </button>
-
-        {showFallback && (
-          <form onSubmit={handleFallback} className="flex flex-col gap-4 mt-4 pt-4" style={{ borderTop: "1px solid var(--border-subtle)" }}>
-            <div>
-              <label className="text-xs font-medium block mb-1.5" style={{ color: "var(--text-secondary)" }}>Email</label>
-              <input
-                type="email"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                required
-                className="w-full px-3 py-2.5 rounded-lg text-sm outline-none transition-all"
-                style={{ background: "var(--bg-card)", border: "1px solid var(--border)", color: "var(--text-primary)" }}
-              />
-            </div>
-            <div>
-              <label className="text-xs font-medium block mb-1.5" style={{ color: "var(--text-secondary)" }}>Mot de passe</label>
-              <input
-                type="password"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                required
-                className="w-full px-3 py-2.5 rounded-lg text-sm outline-none transition-all"
-                style={{ background: "var(--bg-card)", border: "1px solid var(--border)", color: "var(--text-primary)" }}
-              />
-            </div>
-            <button
-              type="submit"
-              disabled={loading}
-              className="w-full py-2.5 rounded-lg text-sm font-medium transition-all"
-              style={{
-                background: loading ? "var(--bg-hover)" : "var(--bg-card)",
-                color: loading ? "var(--text-muted)" : "var(--text-primary)",
-                border: "1px solid var(--border)",
-                cursor: loading ? "not-allowed" : "pointer",
-              }}
-            >
-              {loading ? "Connexion…" : "Se connecter"}
-            </button>
-          </form>
-        )}
       </div>
     </div>
   );

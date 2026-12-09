@@ -1,6 +1,5 @@
 import NextAuth from "next-auth";
 import GitHub from "next-auth/providers/github";
-import Credentials from "next-auth/providers/credentials";
 
 /**
  * Liste blanche des logins GitHub autorisés à se connecter.
@@ -18,25 +17,6 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
       clientId: process.env.GITHUB_CLIENT_ID,
       clientSecret: process.env.GITHUB_CLIENT_SECRET,
     }),
-    // Accès de secours (toi seul) si l'OAuth GitHub tombe. Optionnel :
-    // actif uniquement si ADMIN_EMAIL et ADMIN_PASSWORD sont renseignés.
-    Credentials({
-      credentials: {
-        email: { label: "Email", type: "email" },
-        password: { label: "Mot de passe", type: "password" },
-      },
-      async authorize(credentials) {
-        const { ADMIN_EMAIL, ADMIN_PASSWORD } = process.env;
-        if (!ADMIN_EMAIL || !ADMIN_PASSWORD || !credentials) return null;
-        if (
-          credentials.email === ADMIN_EMAIL &&
-          credentials.password === ADMIN_PASSWORD
-        ) {
-          return { id: "admin", name: "Admin", email: ADMIN_EMAIL };
-        }
-        return null;
-      },
-    }),
   ],
   pages: {
     signIn: "/login",
@@ -47,16 +27,11 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
   trustHost: true,
   callbacks: {
     async signIn({ account, profile }) {
-      // L'accès de secours est déjà validé dans authorize().
-      if (account?.provider === "credentials") return true;
-
-      if (account?.provider === "github") {
-        if (allowedLogins.length === 0) return false;
-        const login = String(profile?.login ?? "").toLowerCase();
-        return allowedLogins.includes(login);
-      }
-
-      return false;
+      // Seule la connexion GitHub existe, et seulement pour les logins autorisés.
+      if (account?.provider !== "github") return false;
+      if (allowedLogins.length === 0) return false;
+      const login = String(profile?.login ?? "").toLowerCase();
+      return allowedLogins.includes(login);
     },
     async jwt({ token, profile }) {
       if (profile?.login) {
