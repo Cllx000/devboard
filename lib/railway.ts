@@ -1,4 +1,7 @@
-const RAILWAY_API_URL = "https://backboard.railway.app/graphql/v2";
+const RAILWAY_API_URL = "https://backboard.railway.com/graphql/v2";
+
+/** Workspace Railway dont on liste les projets (Railway range les projets par workspace). */
+const WORKSPACE_ID = process.env.RAILWAY_WORKSPACE_ID ?? null;
 
 async function railwayRequest<T>(
   query: string,
@@ -72,8 +75,8 @@ export interface RailwayProject {
 
 export async function getProjects(): Promise<RailwayProject[]> {
   const data = await railwayQuery<{ projects: { edges: { node: RailwayProject }[] } }>(`
-    query {
-      projects {
+    query($w: String) {
+      projects(workspaceId: $w) {
         edges {
           node {
             id
@@ -103,7 +106,7 @@ export async function getProjects(): Promise<RailwayProject[]> {
         }
       }
     }
-  `);
+  `, { w: WORKSPACE_ID });
   return data.projects.edges.map((e) => e.node);
 }
 
@@ -173,8 +176,8 @@ export async function getServiceDeploymentStates(): Promise<ServiceDeployState[]
       }[];
     };
   }>(
-    `query {
-      projects {
+    `query($w: String) {
+      projects(workspaceId: $w) {
         edges { node {
           id
           name
@@ -183,7 +186,7 @@ export async function getServiceDeploymentStates(): Promise<ServiceDeployState[]
         } }
       }
     }`,
-    undefined,
+    { w: WORKSPACE_ID },
     "no-store"
   );
 
@@ -328,8 +331,8 @@ export async function getRecentDeployments(perProject = 15): Promise<FlatDeploym
     };
   }>(
     `
-    query($perProject: Int!) {
-      projects {
+    query($perProject: Int!, $w: String) {
+      projects(workspaceId: $w) {
         edges {
           node {
             id
@@ -353,7 +356,7 @@ export async function getRecentDeployments(perProject = 15): Promise<FlatDeploym
       }
     }
   `,
-    { perProject }
+    { perProject, w: WORKSPACE_ID }
   );
 
   const flat: FlatDeployment[] = data.projects.edges.flatMap((p) =>
