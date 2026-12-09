@@ -96,7 +96,7 @@ export default function ProjectForm({ project }: { project?: Project }) {
             required
             maxLength={80}
             defaultValue={project?.name}
-            placeholder="MidonaBot"
+            placeholder="mon-bot-discord"
             className={inputCls}
             style={inputStyle}
           />
